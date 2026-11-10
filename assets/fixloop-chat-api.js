@@ -8,6 +8,107 @@
 
   const originalFetch = window.fetch.bind(window);
 
+  const estimates = {
+    screen: {
+      phone: [89, 349],
+      tablet: [129, 449],
+      laptop: [199, 699],
+      default: [89, 449]
+    },
+    battery: {
+      phone: [69, 149],
+      tablet: [99, 229],
+      laptop: [129, 299],
+      headphones: [59, 149],
+      default: [69, 299]
+    },
+    chargingPort: {
+      phone: [79, 189],
+      tablet: [109, 249],
+      laptop: [129, 349],
+      default: [79, 349]
+    },
+    liquid: {
+      phone: [79, 299],
+      tablet: [99, 349],
+      laptop: [129, 499],
+      default: [79, 499]
+    },
+    keyboard: {
+      laptop: [129, 399],
+      default: [129, 399]
+    },
+    hinge: {
+      laptop: [149, 449],
+      default: [149, 449]
+    },
+    camera: {
+      phone: [89, 249],
+      tablet: [109, 299],
+      laptop: [99, 249],
+      default: [89, 299]
+    },
+    audio: {
+      phone: [69, 189],
+      tablet: [89, 229],
+      laptop: [99, 299],
+      headphones: [39, 149],
+      default: [39, 299]
+    }
+  };
+
+  function detectDevice(text) {
+    if (/\b(ipad|tablet)\b/i.test(text)) return "tablet";
+    if (/\b(macbook|laptop|notebook|chromebook|computer)\b/i.test(text)) return "laptop";
+    if (/\b(headphones?|earbuds?|airpods?)\b/i.test(text)) return "headphones";
+    if (/\b(iphone|phone|android|pixel|samsung|galaxy)\b/i.test(text)) return "phone";
+    return "default";
+  }
+
+  function estimateReply(currentText, conversationText) {
+    const device = detectDevice(conversationText);
+    const deviceLabel = device === "default" ? "device" : device;
+    let issue;
+    let issueLabel;
+    let safety = "";
+
+    if (/\b(screen|crack(?:ed)?|shatter(?:ed)?|display|touch ?screen)\b/i.test(currentText)) {
+      issue = "screen";
+      issueLabel = "screen repair or display replacement";
+      safety = " Back up the device if possible and avoid pressing on loose glass.";
+    } else if (/\b(charging port|charge port|usb[ -]?c|lightning port|loose port)\b/i.test(currentText)) {
+      issue = "chargingPort";
+      issueLabel = "charging-port cleaning or replacement";
+    } else if (/\b(battery|swollen|drain(?:ing)?|won't hold|wont hold)\b/i.test(currentText)) {
+      issue = "battery";
+      issueLabel = "battery replacement";
+      safety = /\b(swollen|hot|leak|smell)\b/i.test(currentText)
+        ? " Stop using or charging it and arrange service promptly."
+        : "";
+    } else if (/\b(water|wet|liquid|spill(?:ed)?)\b/i.test(currentText)) {
+      issue = "liquid";
+      issueLabel = "liquid-damage cleaning and diagnosis";
+      safety = " Turn it off and do not charge it or put it in rice.";
+    } else if (/\b(keyboard|key(?:s)? not working)\b/i.test(currentText)) {
+      issue = "keyboard";
+      issueLabel = "keyboard repair or replacement";
+    } else if (/\b(hinge|lid won't close|lid wont close)\b/i.test(currentText)) {
+      issue = "hinge";
+      issueLabel = "hinge repair";
+    } else if (/\b(camera|lens)\b/i.test(currentText)) {
+      issue = "camera";
+      issueLabel = "camera repair or module replacement";
+    } else if (/\b(speaker|microphone|no sound|headphone|earbud|airpod)\b/i.test(currentText)) {
+      issue = "audio";
+      issueLabel = "audio-component repair";
+    } else {
+      return null;
+    }
+
+    const range = estimates[issue][device] || estimates[issue].default;
+    return `A typical ${issueLabel} for a ${deviceLabel} is approximately CAD $${range[0]}–$${range[1]}. This is a preliminary range; the exact model, part quality, and hidden damage can change the final shop quote.${safety} Tell me the make and model for a narrower estimate.`;
+  }
+
   const replies = [
     {
       matches: /\b(what can you do|help|capabilit|who are you)\b/i,
@@ -35,7 +136,7 @@
     },
     {
       matches: /\b(screen|crack|shatter|display|touch)\b/i,
-      reply: "A cracked or unresponsive screen usually needs a display assembly inspection or replacement. Back up the device if you can, avoid pressing on damaged glass, and tell me the make/model plus whether the picture and touch controls still work."
+      reply: "A cracked or unresponsive screen usually needs a display assembly inspection or replacement. Tell me the make and model for a price estimate."
     },
     {
       matches: /\b(battery|charge|charging|power|turn on|won't start|wont start)\b/i,
@@ -72,6 +173,13 @@
     if (!text) {
       return "Tell me what you’d like help with—repairs, price ranges, booking, warranties, or GreenPoints.";
     }
+
+    const conversationText = messages
+      .filter((message) => message && message.role === "user" && typeof message.content === "string")
+      .map((message) => message.content)
+      .join(" ");
+    const repairEstimate = estimateReply(text, conversationText);
+    if (repairEstimate) return repairEstimate;
 
     const match = replies.find((item) => item.matches.test(text));
     return match
