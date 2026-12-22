@@ -199,7 +199,7 @@
     },
     {
       matches: /\b(book|appointment|schedule|repair shop|nearby shop)\b/i,
-      reply: "Start with FixLoop’s free diagnosis, review the suggested repair and nearby verified shops, then choose a shop and booking time. You pay the shop directly after the repair is complete. The current pilot is in Vancouver, BC."
+      reply: "Start with FixLoop’s free diagnosis, review the illustrative repair options and sample shops; no booking is confirmed through the static prototype. You pay the shop directly after the repair is complete. The current pilot is in Vancouver, BC."
     },
     {
       matches: /\b(green ?points?|reward|points|sustainab|recycl)\b/i,
@@ -207,11 +207,11 @@
     },
     {
       matches: /\b(warranty|guarantee)\b/i,
-      reply: "Every FixLoop partner shop offers a minimum 60-day warranty on parts and labour. Ask the shop about any repair-specific terms before approving the work."
+      reply: "Example warranty lengths are simulated; confirm all warranty terms directly with a repair shop."
     },
     {
       matches: /\b(photo|image|privacy|store|data)\b/i,
-      reply: "A repair photo is used only for diagnosis. FixLoop says it is not stored on its servers or shared with a shop unless you choose to book. Avoid including faces, addresses, serial numbers, or other sensitive information in the image."
+      reply: "The GitHub Pages prototype keeps the repair photo in this browser session for manual estimates. It does not submit it to the AI service or shops. Avoid including faces, addresses, serial numbers, or other sensitive information in the image."
     },
     {
       matches: /\b(screen|crack|shatter|display|touch)\b/i,
@@ -261,6 +261,8 @@
       .filter((message) => message && message.role === "user" && typeof message.content === "string")
       .map((message) => message.content)
       .join(" ");
+    const warning = window.FixLoopSafety.assessSafety(conversationText);
+    if (warning.level !== "none") return window.FixLoopSafety.safetyToMarkdown(warning);
     const repairEstimate = estimateReply(text, conversationText);
     if (repairEstimate) return repairEstimate;
 
@@ -278,11 +280,11 @@
   function isChatRequest(input, init) {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
     const method = (init && init.method) || (input instanceof Request && input.method) || "GET";
-    return url.pathname === "/api/chat" && method.toUpperCase() === "POST";
+    return url.origin === window.location.origin && url.pathname === "/api/chat" && method.toUpperCase() === "POST";
   }
 
   window.fetch = async function fixLoopFetch(input, init) {
-    if (!isChatRequest(input, init)) return originalFetch(input, init);
+    try { if (!isChatRequest(input, init)) return originalFetch(input, init); } catch { return originalFetch(input, init); }
 
     try {
       const rawBody = init && init.body !== undefined
@@ -290,8 +292,12 @@
         : input instanceof Request
           ? await input.clone().text()
           : "";
-      const body = typeof rawBody === "string" ? JSON.parse(rawBody) : rawBody;
-      if (!body || !Array.isArray(body.messages)) throw new Error("Invalid messages");
+      if (typeof rawBody !== "string" || rawBody.length > 160000) throw new Error("Invalid messages");
+      const body = JSON.parse(rawBody);
+      if (!body || !Array.isArray(body.messages) || !body.messages.length || body.messages.length > 20 ||
+          !body.messages.every(m => m && m.role === "user" && typeof m.content === "string" && m.content.trim().length > 0 && m.content.length <= 4000)) {
+        throw new Error("Invalid messages");
+      }
 
       return new Response(JSON.stringify({ reply: createReply(body.messages) }), {
         status: 200,
